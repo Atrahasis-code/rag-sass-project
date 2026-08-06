@@ -77,10 +77,10 @@ con su propia migración.
 
 ## Definición de hecho
 
-- [ ] Tests escritos primero (RED) y ahora en verde
-- [ ] Cobertura ≥80% en lo tocado
-- [ ] `upgrade` y `downgrade` probados sobre datos de semilla, no sobre base vacía
-- [ ] SQL autogenerado por Alembic revisado a mano
-- [ ] Toda query lleva `tenant_id`; toda consulta de colección lleva `LIMIT`
-- [ ] `code-reviewer` y `database-reviewer` ejecutados
-- [ ] `security-reviewer` ejecutado — la historia define el aislamiento entre tenants
+- [x] Tests escritos primero (RED) y ahora en verde
+- [x] Cobertura ≥80% en lo tocado
+- [x] `upgrade` y `downgrade` probados sobre datos de semilla, no sobre base vacía
+- [x] SQL autogenerado por Alembic revisado a mano
+- [x] Toda query lleva `tenant_id`; toda consulta de colección lleva `LIMIT`
+- [x] `code-reviewer` y `database-reviewer` ejecutados
+- [x] `security-reviewer` ejecutado — la historia define el aislamiento entre tenants

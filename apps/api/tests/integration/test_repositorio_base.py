@@ -9,11 +9,12 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models import Usuario
 from src.repositories.base import LIMITE_MAXIMO, RepositorioBase
-from tests.factorias import crear_tenant_con_usuario
+from tests.factorias import HASH_DE_PRUEBA, crear_tenant_con_usuario
 
 
 class RepositorioDeUsuarios(RepositorioBase[Usuario]):
@@ -72,8 +73,6 @@ async def test_el_limite_esta_acotado(sesion: AsyncSession) -> None:
 
 async def test_el_repositorio_deja_el_tenant_fijado_para_rls(sesion: AsyncSession) -> None:
     """La barrera de RLS depende de que alguien fije `app.tenant_id`: lo hace el repositorio."""
-    from sqlalchemy import text
-
     a = await crear_tenant_con_usuario(sesion, nombre="Acme")
     await sesion.execute(text("SELECT set_config('app.tenant_id', '', true)"))
 
@@ -81,3 +80,31 @@ async def test_el_repositorio_deja_el_tenant_fijado_para_rls(sesion: AsyncSessio
 
     fijado = await sesion.scalar(text("SELECT current_setting('app.tenant_id', true)"))
     assert fijado == str(a.tenant_id)
+
+
+async def test_agregar_fija_el_tenant_del_repositorio(sesion: AsyncSession) -> None:
+    a = await crear_tenant_con_usuario(sesion, nombre="Acme")
+    repositorio = RepositorioDeUsuarios(sesion, a.tenant_id)
+
+    creado = await repositorio.agregar(
+        Usuario(email="nueva@acme.example", password_hash=HASH_DE_PRUEBA)
+    )
+
+    assert creado.tenant_id == a.tenant_id
+    assert await repositorio.obtener(creado.id) is not None
+
+
+async def test_agregar_ignora_el_tenant_que_traiga_la_instancia(sesion: AsyncSession) -> None:
+    """Quien construye el objeto no elige el tenant: lo pone el repositorio."""
+    a = await crear_tenant_con_usuario(sesion, nombre="Acme")
+    repositorio = RepositorioDeUsuarios(sesion, a.tenant_id)
+
+    creado = await repositorio.agregar(
+        Usuario(
+            tenant_id=uuid4(),  # de otro tenant, a propósito
+            email="colada@acme.example",
+            password_hash=HASH_DE_PRUEBA,
+        )
+    )
+
+    assert creado.tenant_id == a.tenant_id

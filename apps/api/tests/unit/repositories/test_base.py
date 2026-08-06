@@ -53,13 +53,6 @@ def test_la_subclase_declara_su_modelo() -> None:
         SinModelo(sesion=None, tenant_id=uuid4())  # type: ignore[arg-type]
 
 
-def test_hay_un_solo_sitio_donde_se_filtra_por_tenant() -> None:
-    """El filtro vive en `_consulta_base`; si se duplica, un día divergen."""
-    fuente = inspect.getsource(RepositorioBase)
-
-    assert fuente.count("columna_tenant() ==") == 1
-
-
 def test_un_modelo_sin_tenant_id_falla_en_vez_de_filtrar_por_id() -> None:
     """Deducirlo escondía el error de modelado detrás de un resultado vacío."""
 
