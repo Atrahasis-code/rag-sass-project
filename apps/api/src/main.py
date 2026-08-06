@@ -38,10 +38,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     settings: Settings = app.state.settings
 
-    engine = crear_engine(str(settings.database_url))
+    engine = crear_engine(settings.database_url.get_secret_value())
     app.state.engine = engine
     app.state.session_factory = crear_session_factory(engine)
-    app.state.redis = crear_redis(str(settings.redis_url))
+    app.state.redis = crear_redis(settings.redis_url.get_secret_value())
 
     try:
         yield

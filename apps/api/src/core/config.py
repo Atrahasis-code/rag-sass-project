@@ -7,15 +7,29 @@ un fallo de despliegue en un incidente de producción.
 Dos reglas que este módulo sostiene:
 
 - El error de arranque **nombra** la variable y **nunca** imprime su valor.
-- Ni el `repr` ni `model_dump()` exponen secretos, porque ambos acaban en un log.
+- Ningún camino de serialización expone un secreto. Eso lo garantiza el **tipo**
+  (`SecretStr`), no un método sobrescrito: `model_dump_json()`, `dict(settings)` y
+  la iteración del modelo no pasan por `model_dump()`, así que protegerlos ahí
+  dejaba tres agujeros abiertos.
+
+Las URLs de conexión son secretos: llevan la contraseña dentro. Para diagnosticar
+sin destaparlas están `database_url_redactada` y `redis_url_redactada`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any, Literal
 
-from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, ValidationError, field_validator
+from pydantic import (
+    Field,
+    PostgresDsn,
+    RedisDsn,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.core.logging import ocultar_credenciales
@@ -24,7 +38,17 @@ from src.core.logging import ocultar_credenciales
 # más corto que la salida del hash y regala margen a un ataque por fuerza bruta.
 LONGITUD_MINIMA_DEL_SECRETO = 32
 
-URLS_CON_CREDENCIALES = ("database_url", "redis_url")
+# Caracteres distintos mínimos para no dar por bueno un `aaaa…` de relleno.
+VARIEDAD_MINIMA_DEL_SECRETO = 8
+
+# El relleno que trae `.env.example`. En producción no puede pasar por secreto:
+# está en el historial público del repositorio.
+SECRETO_DE_EJEMPLO = "cambia_esta_cadena_por_una_aleatoria_de_al_menos_32"
+
+ESQUEMAS_DE_ORIGEN = ("http://", "https://")
+
+_ADAPTADOR_POSTGRES: TypeAdapter[Any] = TypeAdapter(PostgresDsn)
+_ADAPTADOR_REDIS: TypeAdapter[Any] = TypeAdapter(RedisDsn)
 
 
 class ConfiguracionInvalida(RuntimeError):
@@ -43,8 +67,10 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
-    database_url: PostgresDsn
-    redis_url: RedisDsn
+    # `SecretStr` y no `PostgresDsn`: el DSN lleva la contraseña. El formato se
+    # valida igual, en el validador de abajo.
+    database_url: SecretStr
+    redis_url: SecretStr
 
     jwt_secret: SecretStr
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
@@ -53,6 +79,16 @@ class Settings(BaseSettings):
 
     # Lista separada por comas, no JSON: se escribe a mano en un `.env`.
     cors_origins: str = "http://localhost:3000"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _formato_de_postgres(cls, valor: Any) -> Any:
+        return _validar_url(_ADAPTADOR_POSTGRES, valor)
+
+    @field_validator("redis_url", mode="before")
+    @classmethod
+    def _formato_de_redis(cls, valor: Any) -> Any:
+        return _validar_url(_ADAPTADOR_REDIS, valor)
 
     @field_validator("jwt_secret")
     @classmethod
@@ -66,35 +102,71 @@ class Settings(BaseSettings):
 
     @field_validator("cors_origins")
     @classmethod
-    def _rechaza_el_comodin(cls, valor: str) -> str:
+    def _origenes_utilizables(cls, valor: str) -> str:
         origenes = _separar(valor)
         if not origenes:
             raise ValueError("debe declarar al menos un origen")
-        if "*" in origenes:
-            raise ValueError(
-                "el comodín '*' no se admite: la API responde con credenciales y "
-                "eso dejaría a cualquier página leer respuestas autenticadas"
-            )
+        for origen in origenes:
+            _revisar_origen(origen)
         return valor
+
+    @model_validator(mode="after")
+    def _secreto_apto_para_produccion(self) -> Settings:
+        """En producción no vale el relleno del ejemplo ni un `aaaa…`."""
+        if self.environment != "production":
+            return self
+
+        secreto = self.jwt_secret.get_secret_value()
+        if secreto == SECRETO_DE_EJEMPLO:
+            raise ValueError(
+                "JWT_SECRET sigue siendo el valor de ejemplo, que es público: "
+                "genera uno propio antes de desplegar"
+            )
+        if len(set(secreto)) < VARIEDAD_MINIMA_DEL_SECRETO:
+            raise ValueError("JWT_SECRET tiene muy poca variedad de caracteres para producción")
+        return self
 
     @property
     def origenes_cors(self) -> list[str]:
         return _separar(self.cors_origins)
 
-    def model_dump(self, **kwargs: Any) -> dict[str, Any]:
-        """Volcado seguro para logs: las URLs pierden la contraseña."""
-        datos = super().model_dump(**kwargs)
-        for campo in URLS_CON_CREDENCIALES:
-            if campo in datos:
-                datos[campo] = ocultar_credenciales(str(datos[campo]))
-        return datos
+    @property
+    def database_url_redactada(self) -> str:
+        """Para diagnosticar: conserva host, puerto y base, tapa la contraseña."""
+        return ocultar_credenciales(self.database_url.get_secret_value())
 
-    def __repr_args__(self) -> Iterable[tuple[str | None, Any]]:
-        for nombre, valor in super().__repr_args__():
-            if nombre in URLS_CON_CREDENCIALES:
-                yield nombre, ocultar_credenciales(str(valor))
-            else:
-                yield nombre, valor
+    @property
+    def redis_url_redactada(self) -> str:
+        return ocultar_credenciales(self.redis_url.get_secret_value())
+
+
+def _validar_url(adaptador: TypeAdapter[Any], valor: Any) -> Any:
+    """Comprueba el formato del DSN sin dejar que el valor entre en el error."""
+    if isinstance(valor, SecretStr):
+        valor = valor.get_secret_value()
+    if not isinstance(valor, str):
+        return valor
+    try:
+        adaptador.validate_python(valor)
+    except ValidationError as fallo:
+        raise ValueError(fallo.errors()[0]["msg"]) from None
+    return valor
+
+
+def _revisar_origen(origen: str) -> None:
+    """`*` y `null` son, en la práctica, «cualquier página»."""
+    if origen == "*" or "*" in origen:
+        raise ValueError(
+            "el comodín '*' no se admite: la API responde con credenciales y "
+            "eso dejaría a cualquier página leer respuestas autenticadas"
+        )
+    if origen.lower() == "null":
+        raise ValueError(
+            "el origen 'null' no se admite: lo envía cualquier iframe con sandbox, "
+            "así que autoriza a todo el mundo"
+        )
+    if not origen.lower().startswith(ESQUEMAS_DE_ORIGEN):
+        raise ValueError(f"cada origen debe empezar por http:// o https:// ({origen!r})")
 
 
 def _separar(valor: str) -> list[str]:
@@ -115,7 +187,8 @@ def _describir(fallo: ValidationError) -> str:
     """Construye el mensaje solo con el nombre del campo y la razón, nunca el valor."""
     lineas = ["Configuración inválida. Revisa las variables de entorno:"]
     for detalle in fallo.errors():
-        variable = ".".join(str(parte) for parte in detalle["loc"]).upper()
+        # Un validador de modelo no señala a un campo concreto: su `loc` va vacío.
+        variable = ".".join(str(parte) for parte in detalle["loc"]).upper() or "CONFIGURACIÓN"
         lineas.append(f"  · {variable}: {detalle['msg']}")
     lineas.append("Referencia de variables: .env.example")
     return "\n".join(lineas)
