@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.models import Usuario
+from src.models import Tenant, Usuario
 from src.repositories.base import RepositorioBase
 
 METODOS_PUBLICOS = [
@@ -58,3 +58,21 @@ def test_hay_un_solo_sitio_donde_se_filtra_por_tenant() -> None:
     fuente = inspect.getsource(RepositorioBase)
 
     assert fuente.count("columna_tenant() ==") == 1
+
+
+def test_un_modelo_sin_tenant_id_falla_en_vez_de_filtrar_por_id() -> None:
+    """Deducirlo escondía el error de modelado detrás de un resultado vacío."""
+
+    class RepositorioDeTenants(RepositorioBase[Tenant]):
+        modelo = Tenant
+
+    with pytest.raises(NotImplementedError, match="el_id_es_el_tenant"):
+        RepositorioDeTenants(sesion=None, tenant_id=uuid4())  # type: ignore[arg-type]
+
+
+def test_el_repositorio_del_tenant_lo_declara_explicitamente() -> None:
+    class RepositorioDeTenants(RepositorioBase[Tenant]):
+        modelo = Tenant
+        el_id_es_el_tenant = True
+
+    assert RepositorioDeTenants.columna_tenant() is Tenant.id

@@ -19,7 +19,6 @@ Postgres, las políticas de abajo no protegerían nada.
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -33,7 +32,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 ROL_POR_DEFECTO = "analytics_app"
-NOMBRE_DE_ROL_VALIDO = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+LONGITUD_MAXIMA_DE_ROL = 63  # NAMEDATALEN - 1, el límite de un identificador
 
 TABLAS_CON_TENANT = (("tenants", "id"), ("users", "tenant_id"))
 POLITICA = "aislamiento_por_tenant"
@@ -62,6 +61,10 @@ def downgrade() -> None:
     op.drop_table("tenants")
 
     op.execute("DROP FUNCTION IF EXISTS tenant_actual()")
+    op.execute(
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+        f'REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM "{rol}"'
+    )
     op.execute(f'REVOKE USAGE ON SCHEMA public FROM "{rol}"')
     op.execute("DROP EXTENSION IF EXISTS vector")
     # El rol no se borra: es del cluster y puede estar en uso por otra base.
@@ -120,16 +123,25 @@ def _crear_tablas() -> None:
     )
 
     # La primera columna es el tenant. En E04, sobre tablas grandes, este mismo
-    # patrón va con CREATE INDEX CONCURRENTLY y fuera de transacción.
+    # patrón va con CREATE INDEX CONCURRENTLY, que **no** puede correr dentro de
+    # una transacción: esa migración tendrá que envolverlo en
+    # `with op.get_context().autocommit_block():`, porque `env.py` envuelve cada
+    # migración en una transacción.
     op.create_index("ix_users_tenant_id_creado_en", "users", ["tenant_id", "creado_en"])
 
 
 def _crear_funcion_de_tenant() -> None:
-    """`NULLIF` para que una cadena vacía sea «sin tenant» y no un error de casteo."""
+    """`NULLIF` para que una cadena vacía sea «sin tenant» y no un error de casteo.
+
+    `search_path` fijado: es la función de la que cuelga todo el aislamiento, y
+    así ninguna edición futura puede resolver un nombre sin cualificar contra un
+    esquema que controle otro.
+    """
     op.execute("""
         CREATE OR REPLACE FUNCTION tenant_actual() RETURNS uuid
         LANGUAGE sql
         STABLE
+        SET search_path = pg_catalog, pg_temp
         AS $$
             SELECT NULLIF(current_setting('app.tenant_id', true), '')::uuid
         $$
@@ -142,26 +154,47 @@ def _activar_rls() -> None:
     Sin tenant fijado, `tenant_actual()` es NULL y la comparación no devuelve
     ninguna fila: por omisión no se ve nada, que es la postura correcta.
     """
+    # Los nombres salen de `TABLAS_CON_TENANT`, constantes de este módulo: nunca
+    # de datos de tenant ni de entrada externa. Van entrecomillados igualmente,
+    # porque este es el patrón que copiarán las migraciones de E03 y E04.
     for tabla, columna in TABLAS_CON_TENANT:
-        op.execute(f"ALTER TABLE {tabla} ENABLE ROW LEVEL SECURITY")
+        op.execute(f'ALTER TABLE "{tabla}" ENABLE ROW LEVEL SECURITY')
         # FORCE cubre el caso de que el dueño de la tabla deje de ser superusuario.
-        op.execute(f"ALTER TABLE {tabla} FORCE ROW LEVEL SECURITY")
+        op.execute(f'ALTER TABLE "{tabla}" FORCE ROW LEVEL SECURITY')
         op.execute(f"""
-            CREATE POLICY {POLITICA} ON {tabla}
-            USING ({columna} = tenant_actual())
-            WITH CHECK ({columna} = tenant_actual())
+            CREATE POLICY "{POLITICA}" ON "{tabla}"
+            USING ("{columna}" = tenant_actual())
+            WITH CHECK ("{columna}" = tenant_actual())
         """)
 
 
 def _conceder_permisos(rol: str) -> None:
+    # `PUBLIC` conserva USAGE sobre `public` por omisión: cualquier rol nuevo del
+    # cluster lo heredaría sin que nadie lo haya decidido.
+    op.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC")
+
     op.execute(f'GRANT USAGE ON SCHEMA public TO "{rol}"')
     op.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, users TO "{rol}"')
 
+    # Sin esto, cada tabla nueva de E03/E04/E06 nacería sin permisos para la API:
+    # existiría, tendría RLS, y la aplicación no podría ni leerla. `ALTER DEFAULT
+    # PRIVILEGES` no es retroactivo, de ahí que el GRANT de arriba siga haciendo falta.
+    op.execute(
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+        f'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "{rol}"'
+    )
+
 
 def _rol_de_aplicacion() -> str:
-    rol = os.environ.get("APP_DB_USER", ROL_POR_DEFECTO)
-    if not NOMBRE_DE_ROL_VALIDO.fullmatch(rol):
-        raise ValueError(f"APP_DB_USER no es un nombre de rol admisible: {rol!r}")
+    """Comprobación de cordura, no de seguridad: el entrecomillado lo hace `%I`.
+
+    Antes esto exigía `[a-z_][a-z0-9_]*`, más estricto que lo que acepta el script
+    de inicialización de `db`. Un `APP_DB_USER` con mayúsculas dejaba el volumen
+    bien inicializado y luego reventaba **todos** los `alembic upgrade head`.
+    """
+    rol = os.environ.get("APP_DB_USER", ROL_POR_DEFECTO).strip()
+    if not rol or len(rol) > LONGITUD_MAXIMA_DE_ROL:
+        raise ValueError(f"APP_DB_USER debe tener entre 1 y {LONGITUD_MAXIMA_DE_ROL} caracteres")
     return rol
 
 
@@ -176,19 +209,35 @@ def _clave_de_aplicacion() -> str:
 
 
 def _sentencia_de_rol(rol: str, clave: str) -> str:
-    """`CREATE ROLE` no admite parámetros, así que el literal se escapa a mano.
+    """Crea el rol, y si otro proceso se adelantó, calla.
 
-    El nombre del rol ya pasó por `NOMBRE_DE_ROL_VALIDO`; la contraseña se escapa
-    doblando las comillas simples, que es lo que espera Postgres.
+    **Nada de `IF NOT EXISTS` seguido de `CREATE ROLE`.** Ese patrón es un
+    check-then-act: con dos `alembic upgrade head` a la vez —dos réplicas
+    arrancando, un despliegue rolling— los dos pasan la comprobación y uno falla.
+    Postgres registra en su log el statement que provocó el error, así que la
+    contraseña del rol acabaría en texto plano en el log del servidor, que
+    normalmente se recolecta hacia un agregador central.
+
+    Capturando `duplicate_object` dentro del bloque, el error nunca sale de
+    PL/pgSQL y no hay statement que registrar.
+
+    `format` con `%I` y `%L` deja el entrecomillado en manos de Postgres; los
+    literales que llegan hasta ahí se escapan doblando la comilla simple.
     """
-    literal = clave.replace("'", "''")
     return f"""
         DO $$
         BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{rol}') THEN
-                CREATE ROLE {rol} LOGIN PASSWORD '{literal}'
-                    NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-            END IF;
+            EXECUTE format(
+                'CREATE ROLE %I LOGIN PASSWORD %L '
+                'NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+                '{_literal(rol)}', '{_literal(clave)}'
+            );
+        EXCEPTION WHEN duplicate_object THEN
+            NULL;  -- otra migración concurrente se adelantó
         END
         $$
-    """  # noqa: S608 — sin interpolación de datos de usuario: rol validado, clave escapada
+    """
+
+
+def _literal(valor: str) -> str:
+    return valor.replace("'", "''")
