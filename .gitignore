@@ -1,0 +1,50 @@
+# Secretos — invariante 5 de CLAUDE.md: solo por entorno, nunca en el repo
+.env
+.env.*
+!.env.example
+
+# Config personal de Claude Code (settings.json sí se versiona: es de equipo)
+.claude/settings.local.json
+
+# Archivo local del pack ECC podado. Se conserva en disco, fuera del historial.
+.claude/_disabled/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# JavaScript / Bun / Next.js
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Cobertura y resultados de test
+coverage/
+htmlcov/
+.coverage
+.coverage.*
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# Volúmenes y datos locales de contenedores
+.docker-data/
+*.sqlite
+*.db
+
+# Sistema y editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
