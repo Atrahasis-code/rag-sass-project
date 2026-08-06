@@ -100,6 +100,28 @@ Invocar `security-reviewer` **antes de commit** cuando el cambio toca:
 - [ ] Rate limiting en endpoints nuevos que sean caros o públicos
 - [ ] `code-reviewer` ejecutado
 
+## Ramas
+
+Una rama por historia, creada desde `main` antes de escribir la primera línea:
+
+```
+<tipo>/US-NN-MM-<slug>      feat/US-00-01-entorno-reproducible
+```
+
+El ID sale de `docs/epics/` y es inmutable, así que la rama, sus commits y la historia
+quedan enlazados sin llevar la correspondencia a mano. `main` siempre desplegable: nunca se
+implementa ni se refactoriza directamente sobre ella.
+
+**Publicar en cuanto haya algo cerrado.** Un commit que solo existe en local no sirve para
+volver atrás ni para revisar. En la práctica: `git push -u origin <rama>` al primer commit de
+la historia, y de ahí en adelante con cada etapa del ciclo TDD.
+
+Esto lo vigila `.claude/hooks/git-guard.py`, registrado como `PreToolUse` sobre `Write` y
+`Edit`. Al tocar algo de `apps/`, `packages/`, `e2e/` o `infra/` pide confirmación si se está
+en `main`, en HEAD desprendido, en una rama fuera de convención, o si la rama acumula commits
+sin publicar. No bloquea, y calla cuando no hay repositorio, commits o remoto. La
+documentación y `.claude/` quedan fuera: una errata en un epic no merece una rama.
+
 ## Commits
 
 ```
