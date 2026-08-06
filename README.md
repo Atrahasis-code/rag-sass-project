@@ -54,6 +54,8 @@ Un `/health` que se cae junto a su dependencia no sirve para diagnosticar nada.
 | E2E | `docker compose --profile e2e run --rm e2e` |
 | Cobertura | `docker compose exec api pytest --cov` |
 | Migraciones | `docker compose exec api alembic upgrade head` |
+| Deshacer la última migración | `docker compose exec api alembic downgrade -1` |
+| Semillas de desarrollo | `docker compose exec api python -m src.seeds` |
 | Lint / typecheck | `docker compose exec api ruff check .` · `docker compose exec web bun run typecheck` |
 
 Los comandos van todos con `docker compose exec` a propósito: un comando que solo funciona
@@ -99,6 +101,55 @@ lectura de una variable privada fuera de esos módulos.
 Los secretos se redactan en los logs (`apps/api/src/core/logging.py`): credenciales en URLs,
 cabeceras `Authorization`, cookies y asignaciones tipo `token=…`. Es una red de seguridad, no
 un permiso para loguearlos.
+
+## Base de datos
+
+**Dos roles, y no por ceremonia.** Row Level Security **no se aplica a un superusuario**, así
+que si la API se conectara con el rol que crea la imagen de Postgres, las políticas de
+aislamiento no protegerían nada:
+
+| Rol | Quién lo usa | Para qué |
+|---|---|---|
+| `POSTGRES_USER` (`analytics`) | Alembic y el arnés de tests | Crear la base, la extensión `vector` y el rol de abajo |
+| `APP_DB_USER` (`analytics_app`) | La API | Leer y escribir datos, **sujeto a RLS** |
+
+El rol de aplicación lo crea el script de inicialización de `db` en un volumen nuevo, y la
+primera migración lo vuelve a crear si falta — así `alembic upgrade head` también funciona
+sobre una base que ya existía.
+
+### Aislamiento por tenant
+
+Tres barreras, de dentro afuera:
+
+1. `tenant_id NOT NULL` con FK, unicidad **compuesta** (`UNIQUE (tenant_id, email)`) e índices
+   que empiezan por `tenant_id`.
+2. El repositorio base (`apps/api/src/repositories/base.py`) añade el `WHERE tenant_id = …` en
+   un solo sitio, y no expone ninguna forma de consultar sin tenant.
+3. RLS en Postgres: cada tabla de negocio tiene una política que compara con
+   `app.tenant_id`, que fija el propio repositorio. **Sin tenant fijado no se ve ninguna fila.**
+
+Compruébalo con las semillas cargadas:
+
+```bash
+docker compose exec api python -m src.seeds
+docker compose exec db psql -U analytics_app -d analytics \
+  -c "SELECT count(*) FROM users;"        # 0: sin tenant fijado no hay filas
+```
+
+Las semillas traen **dos** tenants a propósito: con uno solo, una fuga entre tenants no se ve
+en desarrollo — se ve en producción.
+
+### Migraciones
+
+Una migración por cambio lógico, con `downgrade` que funcione de verdad. Antes de dar por buena
+una migración escrita a mano:
+
+```bash
+docker compose exec api alembic check     # ¿modelos y base dicen lo mismo?
+```
+
+Las migraciones **no** corren al arrancar `api`: son un paso explícito. Dos réplicas arrancando
+a la vez serían dos Alembic compitiendo por la misma base.
 
 ## Datos
 
@@ -158,9 +209,6 @@ docs/epics/     Epics e historias de usuario
 | `db` | `pgvector/pgvector:pg16` | Postgres con la extensión `pgvector` ya compilada |
 | `redis` | `redis:7-alpine` | Caché y cola de ingesta |
 | `e2e` | `mcr.microsoft.com/playwright` | Perfil `e2e`: no se levanta con `up` |
-
-Las migraciones **no** corren al arrancar `api`: son un paso explícito. Dos réplicas arrancando
-a la vez serían dos Alembic compitiendo por la misma base.
 
 ## Problemas frecuentes
 

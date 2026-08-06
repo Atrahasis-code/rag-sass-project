@@ -20,6 +20,12 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:?falta en .env — copia .env.example}
       REDIS_URL: ${REDIS_URL:?falta en .env}
+      # Solo para Alembic y el arnés de tests: crean extensiones, roles y bases.
+      # No forma parte de `Settings`, así que el código de la API no tiene por
+      # dónde alcanzarlo.
+      DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?falta en .env}
+      APP_DB_USER: ${APP_DB_USER:-analytics_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?falta en .env}
       JWT_SECRET: ${JWT_SECRET:?falta en .env}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-900}
@@ -78,8 +84,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?falta en .env — copia .env.example}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta en .env}
       POSTGRES_DB: ${POSTGRES_DB:?falta en .env}
+      # Los consume el script de inicialización para crear el rol de la API.
+      APP_DB_USER: ${APP_DB_USER:-analytics_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?falta en .env}
     volumes:
       - db_data:/var/lib/postgresql/data
+      # Solo corre al inicializar un volumen vacío. Los roles son del cluster,
+      # así que crearlo aquí vale también para la base de tests.
+      - ./infra/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
