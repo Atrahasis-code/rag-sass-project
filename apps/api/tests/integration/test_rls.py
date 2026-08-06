@@ -62,3 +62,45 @@ async def test_no_se_puede_insertar_una_fila_de_otro_tenant(sesion: AsyncSession
         )
 
     assert "row-level security" in str(fallo.value).lower()
+
+
+async def test_no_se_puede_mover_una_fila_a_otro_tenant(sesion: AsyncSession) -> None:
+    """`WITH CHECK` mira la fila resultante, no la original."""
+    a = await crear_tenant_con_usuario(sesion, nombre="Acme")
+
+    await fijar_tenant(sesion, a.tenant_id)
+    with pytest.raises(DBAPIError) as fallo:
+        await sesion.execute(
+            text("UPDATE users SET tenant_id = :ajeno WHERE tenant_id = :propio"),
+            {"ajeno": uuid4(), "propio": a.tenant_id},
+        )
+
+    assert "row-level security" in str(fallo.value).lower()
+
+
+async def test_borrar_filas_de_otro_tenant_no_afecta_a_ninguna(sesion: AsyncSession) -> None:
+    """Silencioso a propósito: no se distingue «no existe» de «no es tuyo»."""
+    a = await crear_tenant_con_usuario(sesion, nombre="Acme")
+    b = await crear_tenant_con_usuario(sesion, nombre="Globex")
+
+    await fijar_tenant(sesion, a.tenant_id)
+    resultado = await sesion.execute(
+        text("DELETE FROM users WHERE id = :ajeno"), {"ajeno": b.usuario_id}
+    )
+
+    assert resultado.rowcount == 0
+
+
+async def test_actualizar_filas_de_otro_tenant_no_afecta_a_ninguna(
+    sesion: AsyncSession,
+) -> None:
+    a = await crear_tenant_con_usuario(sesion, nombre="Acme")
+    b = await crear_tenant_con_usuario(sesion, nombre="Globex")
+
+    await fijar_tenant(sesion, a.tenant_id)
+    resultado = await sesion.execute(
+        text("UPDATE users SET email = 'secuestrado@example.com' WHERE id = :ajeno"),
+        {"ajeno": b.usuario_id},
+    )
+
+    assert resultado.rowcount == 0

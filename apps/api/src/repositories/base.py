@@ -34,11 +34,19 @@ class RepositorioBase[M: Base]:
 
     modelo: ClassVar[type[Any]]
 
+    # `Tenant` es el único modelo que se identifica por su propio `id`. Se declara
+    # a mano y no se deduce: deducirlo hacía que un modelo al que se le olvidó el
+    # `tenant_id` filtrara por `id` y devolviera siempre cero filas, escondiendo
+    # el error de modelado detrás de un resultado vacío perfectamente plausible.
+    el_id_es_el_tenant: ClassVar[bool] = False
+
     def __init__(self, sesion: AsyncSession, tenant_id: UUID) -> None:
         if getattr(type(self), "modelo", None) is None:
             raise NotImplementedError(f"{type(self).__name__} debe declarar `modelo`")
         if not tenant_id:
             raise ValueError("el tenant_id es obligatorio: sin él la consulta no está acotada")
+
+        self.columna_tenant()  # falla aquí y no en la primera consulta
 
         self._sesion = sesion
         self._tenant_id = tenant_id
@@ -49,10 +57,18 @@ class RepositorioBase[M: Base]:
 
     @classmethod
     def columna_tenant(cls) -> InstrumentedAttribute[UUID]:
-        """`tenants` se identifica por su `id`; el resto, por `tenant_id`."""
+        """La columna por la que se acota **todo** lo que hace este repositorio."""
+        if cls.el_id_es_el_tenant:
+            return cls.modelo.id
+
         # Nada de `or`: evaluar un booleano sobre una columna de SQLAlchemy lanza.
         columna = getattr(cls.modelo, "tenant_id", None)
-        return cls.modelo.id if columna is None else columna
+        if columna is None:
+            raise NotImplementedError(
+                f"{cls.modelo.__name__} no tiene `tenant_id`. Si el modelo *es* el "
+                f"tenant, declara `el_id_es_el_tenant = True` en el repositorio."
+            )
+        return columna
 
     async def listar(self, *, limite: int = LIMITE_POR_DEFECTO) -> list[M]:
         """Colección **siempre** acotada: en analítica una tabla crece rápido."""
