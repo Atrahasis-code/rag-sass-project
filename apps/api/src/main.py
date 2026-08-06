@@ -7,6 +7,7 @@ módulo a propósito: nada de estado global en tiempo de import
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -39,8 +40,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await app.state.redis.aclose()
-        await engine.dispose()
+        # Se cierran los dos pase lo que pase: si `aclose()` de Redis lanza,
+        # un cierre secuencial dejaría el pool de Postgres sin liberar en cada
+        # apagado del proceso.
+        resultados = await asyncio.gather(
+            app.state.redis.aclose(),
+            engine.dispose(),
+            return_exceptions=True,
+        )
+        for fallo in (r for r in resultados if isinstance(r, BaseException)):
+            logger.warning("fallo al cerrar un recurso compartido", exc_info=fallo)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
