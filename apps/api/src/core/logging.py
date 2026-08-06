@@ -16,8 +16,10 @@ from typing import Any
 
 REDACTADO = "***"
 
-# Credenciales embebidas en una URL: postgresql://usuario:clave@host/base
-CREDENCIAL_EN_URL = re.compile(r"(?P<inicio>://[^:/@\s]+:)[^@\s]+(?P<fin>@)")
+# Credenciales embebidas en una URL: postgresql://usuario:clave@host/base.
+# El usuario puede faltar —`redis://:clave@host` es el formato normal de Redis
+# con contraseña—, así que la parte de usuario es opcional.
+CREDENCIAL_EN_URL = re.compile(r"(?P<inicio>://[^:/@\s]*:)[^@\s]+(?P<fin>@)")
 
 # Cabeceras que llevan la credencial entera como valor.
 CABECERA_SENSIBLE = re.compile(
@@ -25,8 +27,14 @@ CABECERA_SENSIBLE = re.compile(
 )
 
 # Asignaciones cuyo nombre delata el contenido: password=…, "token": "…", API_KEY=…
+# El valor se consume entero: entrecomillado hasta la comilla de cierre, y si no,
+# hasta el siguiente separador estructural. Cortar en el primer espacio dejaba
+# medio secreto en el log —«password = mi clave larga» → «*** clave larga»—, que
+# es peor que no redactar, porque el `***` aparenta que ya está tapado.
 ASIGNACION_SENSIBLE = re.compile(
-    r"(?i)\b(\w*(?:password|passwd|secret|token|api[_-]?key)\w*)(\"?\s*[:=]\s*\"?)[^\s\",;}]+"
+    r"(?i)\b(\w*(?:password|passwd|secret|token|api[_-]?key)\w*)"
+    r"(\"?\s*[:=]\s*)"
+    r"(?:\"[^\"]*\"|'[^']*'|[^,;}\n]+)"
 )
 
 _SUSTITUCIONES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -48,15 +56,36 @@ def redactar(texto: str) -> str:
     return texto
 
 
+# Solo para convertir `exc_info` en texto antes de redactarlo.
+_FORMATEADOR = logging.Formatter()
+
+
 class FiltroDeSecretos(logging.Filter):
-    """Redacta el mensaje y los argumentos de cada registro antes de emitirlo."""
+    """Redacta mensaje, argumentos y traza de cada registro antes de emitirlo."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
             record.msg = redactar(record.msg)
         if record.args:
             record.args = _redactar_argumentos(record.args)
+        _redactar_traza(record)
+        if record.stack_info:
+            record.stack_info = redactar(record.stack_info)
         return True
+
+
+def _redactar_traza(record: logging.LogRecord) -> None:
+    """El traceback lo formatea el manejador **después** del filtro.
+
+    Si se deja `exc_info` puesto, el formateador regenera el texto desde la
+    excepción y se salta la redacción: hay que dejarlo ya convertido en
+    `exc_text` y anular `exc_info`.
+    """
+    if record.exc_info:
+        record.exc_text = redactar(_FORMATEADOR.formatException(record.exc_info))
+        record.exc_info = None
+    elif record.exc_text:
+        record.exc_text = redactar(record.exc_text)
 
 
 def _redactar_argumentos(args: Any) -> Any:
@@ -87,4 +116,7 @@ def configurar_logging(nivel: str) -> None:
 
     for nombre in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         for existente in logging.getLogger(nombre).handlers:
-            existente.addFilter(filtro)
+            # `create_app()` se llama muchas veces en la suite de tests: sin esta
+            # comprobación cada llamada apila otro filtro sobre el mismo manejador.
+            if not any(isinstance(f, FiltroDeSecretos) for f in existente.filters):
+                existente.addFilter(filtro)

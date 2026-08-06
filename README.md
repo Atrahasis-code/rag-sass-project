@@ -79,6 +79,18 @@ El esquema está en `apps/api/src/core/config.py` y un test comprueba que `.env.
 diverge de él. Requeridas: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`. El resto tiene valor por
 defecto documentado en `.env.example`.
 
+Con `ENVIRONMENT=production` la API además **rechaza el `JWT_SECRET` de ejemplo**: está en el
+historial público del repositorio, así que no es un secreto. Genera uno propio:
+
+```bash
+docker run --rm python:3.12-slim python -c "import secrets;print(secrets.token_urlsafe(48))"
+```
+
+`DATABASE_URL` y `REDIS_URL` son `SecretStr` porque llevan la contraseña dentro: ningún camino
+de serialización (`repr`, `model_dump`, `model_dump_json`, `dict()`, iterar el modelo) las
+expone. Para diagnosticar están `settings.database_url_redactada` y `redis_url_redactada`, que
+conservan host, puerto y base.
+
 En el frontend, **solo las variables `NEXT_PUBLIC_*` llegan al navegador**. La configuración de
 servidor vive en `apps/web/src/lib/env.server.ts`, marcada con `import "server-only"` para que
 el build falle si un componente cliente la importa; un test recorre `src/` y bloquea cualquier
