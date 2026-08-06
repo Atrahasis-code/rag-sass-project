@@ -1,0 +1,19 @@
+# Contexto de build de `api`. Todo lo que no entra en la imagen.
+.git
+.gitignore
+**/__pycache__
+**/*.py[cod]
+.venv
+venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+*.egg-info
+.coverage
+.coverage.*
+htmlcov
+coverage
+.env
+.env.*
+!.env.example
+_disabled

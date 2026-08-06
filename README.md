@@ -1,0 +1,136 @@
+# analytics-saas-rag-platform
+
+SaaS de analítica multi-tenant con asistente de IA (RAG) e interfaz de chat.
+
+Todo corre en contenedores. **La máquina anfitriona solo necesita Docker**: ni Python, ni Bun,
+ni Postgres, ni Redis instalados.
+
+## Arranque desde un clon limpio
+
+```bash
+git clone <repo> analytics-saas-rag-platform
+cd analytics-saas-rag-platform
+cp .env.example .env          # único paso manual
+docker compose up             # la primera vez construye las imágenes: tarda
+```
+
+Cuando los cuatro servicios estén saludables:
+
+| Qué | Dónde |
+|---|---|
+| Web (Next.js) | <http://localhost:3000> |
+| API (FastAPI) | <http://localhost:8000> |
+| Documentación OpenAPI | <http://localhost:8000/docs> |
+| Salud de la API | <http://localhost:8000/health> |
+
+Comprobación rápida del estado de la plataforma:
+
+```bash
+docker compose ps            # los cuatro servicios en (healthy)
+curl -s http://localhost:8000/health
+```
+
+```json
+{
+  "success": true,
+  "data": { "status": "ok", "checks": { "database": "ok", "redis": "ok" } },
+  "error": null,
+  "meta": null
+}
+```
+
+`status` pasa a `degraded` —con `200`, no con error— cuando Postgres o Redis no responden.
+Un `/health` que se cae junto a su dependencia no sirve para diagnosticar nada.
+
+## Comandos
+
+| Acción | Comando |
+|---|---|
+| Levantar el entorno | `docker compose up` |
+| Pararlo conservando los datos | `docker compose down` |
+| Reconstruir tras cambiar dependencias | `docker compose up --build` |
+| Tests backend | `docker compose exec api pytest` |
+| Tests frontend | `docker compose exec web bun test` |
+| E2E | `docker compose --profile e2e run --rm e2e` |
+| Cobertura | `docker compose exec api pytest --cov` |
+| Migraciones | `docker compose exec api alembic upgrade head` |
+| Lint / typecheck | `docker compose exec api ruff check .` · `docker compose exec web bun run typecheck` |
+
+Los comandos van todos con `docker compose exec` a propósito: un comando que solo funciona
+fuera del contenedor no existe.
+
+## Datos
+
+Postgres y Redis persisten en volúmenes nombrados (`db_data`, `redis_data`).
+
+- `docker compose down` **conserva** los datos.
+- `docker compose down -v` **los borra**, sin confirmación y sin vuelta atrás.
+
+## Recarga en caliente
+
+En desarrollo, `apps/api` y `apps/web` se montan desde el host: al guardar un archivo, Uvicorn
+y Next.js recargan sin reconstruir la imagen.
+
+Si editas un archivo y el servidor no se entera —pasa en algunos montajes donde inotify no
+propaga eventos—, pon `WATCHFILES_FORCE_POLLING=true` (API) o `WATCHPACK_POLLING=true` (web)
+en tu `.env` y reinicia. Cuesta CPU; por eso no viene activado.
+
+## Dependencias del frontend
+
+`node_modules` vive en un volumen nombrado, nunca montado desde el host: mezclar binarios
+compilados del anfitrión con los del contenedor rompe de formas difíciles de diagnosticar.
+
+El volumen se siembra desde la imagen la primera vez, así que tras tocar `package.json` hay que
+reconstruir **y** recrear el volumen:
+
+```bash
+docker compose down
+docker volume rm analytics-saas-rag_web_node_modules
+docker compose up --build
+```
+
+El lockfile (`bun.lock`) se commitea y el build usa `--frozen-lockfile`. Para regenerarlo tras
+cambiar dependencias, sin instalar Bun en el host ni ensuciar el directorio con `node_modules`:
+
+```bash
+docker run --rm -v "$PWD/apps/web":/w -w /tmp oven/bun:1-alpine \
+  sh -c 'cp /w/package.json . && bun install --ignore-scripts >/dev/null && cp bun.lock /w/bun.lock'
+```
+
+## Estructura
+
+```
+apps/api/       FastAPI · src/ y tests/ (unit/ e integration/, espejo de src/)
+apps/web/       Next.js · tests junto al componente, integración en tests/integration/
+packages/       Código compartido
+e2e/            Playwright · flujos críticos que cruzan servicios
+infra/          Dockerfiles y configuración de entornos
+docs/epics/     Epics e historias de usuario
+```
+
+## Servicios
+
+| Servicio | Imagen | Notas |
+|---|---|---|
+| `api` | `python:3.12-slim` | Uvicorn con `--reload` solo en dev |
+| `web` | `oven/bun:1-alpine` | Next.js en dev; build standalone en producción |
+| `db` | `pgvector/pgvector:pg16` | Postgres con la extensión `pgvector` ya compilada |
+| `redis` | `redis:7-alpine` | Caché y cola de ingesta |
+| `e2e` | `mcr.microsoft.com/playwright` | Perfil `e2e`: no se levanta con `up` |
+
+Las migraciones **no** corren al arrancar `api`: son un paso explícito. Dos réplicas arrancando
+a la vez serían dos Alembic compitiendo por la misma base.
+
+## Problemas frecuentes
+
+| Síntoma | Causa probable |
+|---|---|
+| `falta en .env — copia .env.example` | No copiaste `.env.example` a `.env` |
+| `bind: address already in use` | El puerto ya está ocupado: cambia `API_PORT` / `WEB_PORT` en `.env` |
+| `api` reinicia en bucle al arrancar | Mira `docker compose logs api`; suele ser `db` aún sin aceptar conexiones |
+| Cambias `package.json` y no se ve el efecto | El volumen `web_node_modules` conserva lo viejo: recrearlo (arriba) |
+
+## Convenciones
+
+Guía del proyecto en [`CLAUDE.md`](CLAUDE.md). Backlog en [`docs/epics/`](docs/epics/README.md).
+Una rama por historia (`<tipo>/US-NN-MM-<slug>`) y tests antes que implementación.

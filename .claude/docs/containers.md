@@ -28,10 +28,11 @@ oficial. Al subir de major de Postgres hay que esperar a que publiquen la imagen
 ### Bun en el contenedor `web`
 
 - Imagen `oven/bun:1-alpine`. No hace falta Node instalado aparte.
-- Cachear la capa de dependencias con `bun.lockb` + `package.json` antes de copiar el código.
+- Cachear la capa de dependencias con `bun.lock` + `package.json` antes de copiar el código.
 - `bun install --frozen-lockfile` en CI y en el build de producción.
-- `bun.lockb` es **binario**: se commitea, pero en los conflictos de merge no se resuelve a
-  mano — se regenera con `bun install`.
+- El lockfile de Bun 1.2+ es `bun.lock`, **texto** (las versiones antiguas generaban
+  `bun.lockb`, binario). Se commitea, y en los conflictos de merge no se resuelve a mano
+  — se regenera con `bun install`.
 - Volumen nombrado para `node_modules` (Bun sigue usando ese directorio). Montarlo desde el
   host mezcla binarios del anfitrión con los del contenedor y rompe de formas opacas.
 

@@ -1,0 +1,15 @@
+# Contexto de build de `web`. Todo lo que no entra en la imagen.
+.git
+.gitignore
+node_modules
+.next
+out
+.turbo
+*.tsbuildinfo
+coverage
+test-results
+playwright-report
+.env
+.env.*
+!.env.example
+_disabled
