@@ -79,10 +79,10 @@ Docker desde dentro de Docker cuesta más de lo que aporta en un proyecto de est
 
 ## Definición de hecho
 
-- [ ] Tests escritos primero (RED) y ahora en verde
-- [ ] `docker compose up` desde clon limpio deja los cuatro servicios saludables
-- [ ] `docker compose down` conserva los datos; `down -v` los borra y está documentado
-- [ ] Recarga en caliente verificada en `api` y en `web`
-- [ ] Imagen de producción sin secretos, sin dependencias de desarrollo y con usuario no-root
-- [ ] `.env.example` completo y versionado; `.env` en `.gitignore`
-- [ ] `code-reviewer` ejecutado
+- [x] Tests escritos primero (RED) y ahora en verde
+- [x] `docker compose up` desde clon limpio deja los cuatro servicios saludables
+- [x] `docker compose down` conserva los datos; `down -v` los borra y está documentado
+- [x] Recarga en caliente verificada en `api` y en `web`
+- [x] Imagen de producción sin secretos, sin dependencias de desarrollo y con usuario no-root
+- [x] `.env.example` completo y versionado; `.env` en `.gitignore`
+- [x] `code-reviewer` ejecutado

@@ -27,10 +27,16 @@ def test_el_ciclo_completo_funciona_con_datos_dentro(
     asyncio.run(_sembrar(base_migrada))
     assert asyncio.run(_contar(url_administradora, "tenants")) >= len(TENANTS_DE_SEMILLA)
 
-    ejecutar_alembic(url_administradora, "downgrade", "base")
-    assert not asyncio.run(_tablas(url_administradora)) & TABLAS_ESPERADAS
+    try:
+        ejecutar_alembic(url_administradora, "downgrade", "base")
+        tras_downgrade = asyncio.run(_tablas(url_administradora))
+    finally:
+        # La base de test es compartida y este es el único test que la desmonta.
+        # Si `upgrade` no se reintenta pase lo que pase, un fallo aquí hace caer
+        # a todos los tests posteriores por un motivo que no es el suyo.
+        ejecutar_alembic(url_administradora, "upgrade", "head")
 
-    ejecutar_alembic(url_administradora, "upgrade", "head")
+    assert not tras_downgrade & TABLAS_ESPERADAS
     assert asyncio.run(_tablas(url_administradora)).issuperset(TABLAS_ESPERADAS)
 
 

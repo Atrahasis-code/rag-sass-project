@@ -71,10 +71,10 @@ proyecto de portafolio. Rotación de claves.
 
 ## Definición de hecho
 
-- [ ] Tests escritos primero (RED) y ahora en verde
-- [ ] Cobertura ≥80% en lo tocado
-- [ ] Ningún secreto en código ni en el repositorio; `.env` ignorado por git
-- [ ] Mensajes de error sin filtrar valores de secretos
-- [ ] `.env.example` sincronizado con el esquema y verificado por test
-- [ ] `code-reviewer` ejecutado
-- [ ] `security-reviewer` ejecutado — la historia toca manejo de claves
+- [x] Tests escritos primero (RED) y ahora en verde
+- [x] Cobertura ≥80% en lo tocado
+- [x] Ningún secreto en código ni en el repositorio; `.env` ignorado por git
+- [x] Mensajes de error sin filtrar valores de secretos
+- [x] `.env.example` sincronizado con el esquema y verificado por test
+- [x] `code-reviewer` ejecutado
+- [x] `security-reviewer` ejecutado — la historia toca manejo de claves
