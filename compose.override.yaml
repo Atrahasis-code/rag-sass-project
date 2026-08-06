@@ -24,11 +24,15 @@ services:
       # Si la recarga en caliente no dispara sobre este montaje, ponlo a true
       # en `.env`: cuesta CPU, pero funciona donde inotify no cruza el volumen.
       WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-false}
+      # Lo lee el test que comprueba que el esquema de configuración y el
+      # ejemplo no divergen.
+      ENV_EXAMPLE_PATH: /repo/.env.example
     volumes:
       - ./apps/api:/app
-      # Solo para el test que comprueba que el esquema de configuración y el
-      # ejemplo no divergen. La imagen de producción no lo lleva.
-      - ./.env.example:/app/.env.example:ro
+      # Fuera de `/app` a propósito: montar un archivo dentro de un directorio
+      # que ya viene del host hace que Docker cree el punto de montaje ahí,
+      # y aparece un `.env.example` vacío dentro de `apps/api`.
+      - ./.env.example:/repo/.env.example:ro
 
   web:
     build:

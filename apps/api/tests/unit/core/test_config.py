@@ -7,6 +7,7 @@ que imprime el secreto lo publica en los logs del orquestador.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,8 +15,9 @@ import pytest
 
 from src.core.config import ConfiguracionInvalida, Settings, cargar_settings
 
-# Raíz del repositorio montada en el contenedor. `.env.example` vive ahí.
-RAIZ = Path(__file__).resolve().parents[3]
+# El ejemplo vive en la raíz del repositorio, que no es el contexto del
+# contenedor: `compose.override.yaml` lo monta y dice dónde.
+RUTA_EJEMPLO = Path(os.environ.get("ENV_EXAMPLE_PATH", "/repo/.env.example"))
 
 CONTRASENA_DE_BD = "contrasena_secreta_de_la_base"
 SECRETO_JWT = "un_secreto_de_al_menos_treinta_y_dos_caracteres"
@@ -149,12 +151,14 @@ def test_rechaza_una_lista_de_origenes_vacia(entorno: Callable[..., None]) -> No
 
 def test_env_example_declara_todas_las_variables_requeridas() -> None:
     """CA-7: el esquema y `.env.example` no pueden divergir sin que un test lo diga."""
-    ejemplo = RAIZ / ".env.example"
-    assert ejemplo.is_file(), f"no se encuentra {ejemplo}: ¿falta el montaje en compose?"
+    assert RUTA_EJEMPLO.is_file(), (
+        f"no se encuentra {RUTA_EJEMPLO}: revisa el montaje de `.env.example` "
+        f"en compose.override.yaml"
+    )
 
     declaradas = {
         linea.split("=", 1)[0].strip()
-        for linea in ejemplo.read_text(encoding="utf-8").splitlines()
+        for linea in RUTA_EJEMPLO.read_text(encoding="utf-8").splitlines()
         if "=" in linea and not linea.lstrip().startswith("#")
     }
     requeridas = {
