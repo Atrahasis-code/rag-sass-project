@@ -39,13 +39,16 @@ services:
     environment:
       WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
 
+  # Postgres y Redis se publican solo en el loopback del host: siguen accesibles
+  # para un cliente local, pero no desde la red. Redis arranca sin contraseña, así
+  # que exponerlo en todas las interfaces sería servirlo abierto a la LAN.
   db:
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
   redis:
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
 
 volumes:
   web_node_modules:
