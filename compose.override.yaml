@@ -1,0 +1,52 @@
+# Desarrollo. Docker Compose lo aplica automáticamente sobre `compose.yaml`.
+#
+# Lo que cambia respecto a la base: se construye la etapa `dev` (trae pytest,
+# ruff y el servidor de Next), el código se monta desde el host para recargar en
+# caliente, y las dependencias instaladas viven en volúmenes nombrados —montar
+# `node_modules` desde el host mezcla binarios del anfitrión con los del
+# contenedor y rompe de formas opacas.
+services:
+  api:
+    build:
+      target: dev
+    command:
+      - uvicorn
+      - src.main:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - /app/src
+    environment:
+      # Si la recarga en caliente no dispara sobre este montaje, ponlo a true
+      # en `.env`: cuesta CPU, pero funciona donde inotify no cruza el volumen.
+      WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-false}
+    volumes:
+      - ./apps/api:/app
+
+  web:
+    build:
+      target: dev
+    volumes:
+      - ./apps/web:/app
+      # El volumen se siembra con el `node_modules` de la imagen la primera vez.
+      # Tras cambiar dependencias hay que recrearlo: ver README.
+      - web_node_modules:/app/node_modules
+      - web_next:/app/.next
+    environment:
+      WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
+
+  db:
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+
+volumes:
+  web_node_modules:
+  web_next:

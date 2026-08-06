@@ -1,0 +1,114 @@
+# Definición base de la plataforma. Dev añade montajes y recarga en caliente
+# desde `compose.override.yaml`, que Docker Compose aplica solo.
+#
+#   docker compose up                            entorno de desarrollo completo
+#   docker compose -f compose.yaml up            solo la base, sin dev
+#   docker compose --profile e2e run --rm e2e    Playwright, aparte
+name: analytics-saas-rag
+
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: ../../infra/api/Dockerfile
+      target: runtime
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?falta en .env — copia .env.example}:${POSTGRES_PASSWORD:?falta en .env}@db:5432/${POSTGRES_DB:?falta en .env}
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import sys, urllib.request
+          sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=3).status == 200 else 1)
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: ../../infra/web/Dockerfile
+      target: runtime
+    environment:
+      # Servidor: red interna del compose. Navegador: puerto publicado en el host.
+      API_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      # Los tests de integración del front salen hacia http://api:8000; sin
+      # `service_healthy` el primero corre antes de que la API acepte conexiones.
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  db:
+    # Imagen con `pgvector` ya compilada: evita un paso de build frágil y fija
+    # la misma versión de la extensión en todos los entornos.
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?falta en .env — copia .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta en .env}
+      POSTGRES_DB: ${POSTGRES_DB:?falta en .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  e2e:
+    # Perfil aparte: no se levanta con `up` para no arrastrar ~1 GB de navegadores
+    # en cada arranque de desarrollo. El arnés de Playwright es US-00-05.
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.49.1-noble
+    working_dir: /e2e
+    environment:
+      BASE_URL: http://web:3000
+      API_URL: http://api:8000
+    volumes:
+      - ./e2e:/e2e
+      - e2e_node_modules:/e2e/node_modules
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["npx", "playwright", "test"]
+
+volumes:
+  db_data:
+  redis_data:
+  e2e_node_modules:

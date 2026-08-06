@@ -61,7 +61,7 @@ variables de entorno (US-00-02). Migraciones (US-00-03). Despliegue a un proveed
 - Multi-stage `deps` → `builder` → `runtime`. Copiar `pyproject.toml` / `package.json` e
   instalar **antes** de copiar el código, para no invalidar la capa de dependencias en cada
   cambio.
-- `bun install --frozen-lockfile` en el build; `bun.lockb` se commitea y se regenera —nunca se
+- `bun install --frozen-lockfile` en el build; `bun.lock` se commitea y se regenera —nunca se
   resuelve a mano— en conflictos de merge.
 - Las migraciones **no** corren en el arranque de `api`: van como paso explícito.
 - El código se monta como volumen solo en `compose.override.yaml`. En producción va horneado.
