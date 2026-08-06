@@ -9,17 +9,23 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-from src.core.config import Settings, get_settings
+from src.core.config import ConfiguracionInvalida, Settings, cargar_settings
 from src.core.db import crear_engine, crear_session_factory
+from src.core.logging import configurar_logging
 from src.core.redis import crear_redis
 from src.routers import health
 
 logger = logging.getLogger(__name__)
+
+METODOS_PERMITIDOS = ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"]
+CABECERAS_PERMITIDAS = ["Authorization", "Content-Type"]
 
 
 @asynccontextmanager
@@ -32,10 +38,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     settings: Settings = app.state.settings
 
-    engine = crear_engine(settings.database_url)
+    engine = crear_engine(str(settings.database_url))
     app.state.engine = engine
     app.state.session_factory = crear_session_factory(engine)
-    app.state.redis = crear_redis(settings.redis_url)
+    app.state.redis = crear_redis(str(settings.redis_url))
 
     try:
         yield
@@ -53,11 +59,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Construye la app. Si la configuración no valida, el proceso muere aquí."""
+    try:
+        settings = settings or cargar_settings()
+    except ConfiguracionInvalida as fallo:
+        # A stderr y no por el logger: esto ocurre antes de configurarlo, y el
+        # operador tiene que verlo aunque no haya llegado a haber log.
+        print(str(fallo), file=sys.stderr)
+        raise SystemExit(1) from None
+
+    configurar_logging(settings.log_level)
+
     app = FastAPI(
         title="Analytics SaaS RAG API",
         version="0.1.0",
         lifespan=lifespan,
     )
-    app.state.settings = settings or get_settings()
+    app.state.settings = settings
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.origenes_cors,
+        allow_credentials=True,
+        allow_methods=METODOS_PERMITIDOS,
+        allow_headers=CABECERAS_PERMITIDAS,
+    )
+
     app.include_router(health.router)
     return app

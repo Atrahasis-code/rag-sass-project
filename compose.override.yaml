@@ -26,6 +26,9 @@ services:
       WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-false}
     volumes:
       - ./apps/api:/app
+      # Solo para el test que comprueba que el esquema de configuración y el
+      # ejemplo no divergen. La imagen de producción no lo lleva.
+      - ./.env.example:/app/.env.example:ro
 
   web:
     build:

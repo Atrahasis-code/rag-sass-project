@@ -13,9 +13,18 @@ services:
       dockerfile: ../../infra/api/Dockerfile
       target: runtime
     environment:
-      APP_ENV: ${APP_ENV:-development}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?falta en .env — copia .env.example}:${POSTGRES_PASSWORD:?falta en .env}@db:5432/${POSTGRES_DB:?falta en .env}
-      REDIS_URL: redis://redis:6379/0
+      # La API valida todas estas al arrancar y muere si alguna falta o no vale.
+      # Compose corta antes con `:?` para las requeridas, que da un error más
+      # corto que un contenedor arrancando y muriendo en bucle.
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:?falta en .env — copia .env.example}
+      REDIS_URL: ${REDIS_URL:?falta en .env}
+      JWT_SECRET: ${JWT_SECRET:?falta en .env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-900}
+      IDLE_SESSION_TTL: ${IDLE_SESSION_TTL:-1800}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
     ports:
       - "${API_PORT:-8000}:8000"
     depends_on:
