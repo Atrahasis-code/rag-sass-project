@@ -59,6 +59,35 @@ Un `/health` que se cae junto a su dependencia no sirve para diagnosticar nada.
 Los comandos van todos con `docker compose exec` a propósito: un comando que solo funciona
 fuera del contenedor no existe.
 
+## Configuración
+
+Todas las variables viven en `.env`, nunca en el código. La API **valida la configuración al
+arrancar**: si falta una variable requerida o su valor no vale, el proceso muere con código 1 y
+un mensaje que nombra la variable —nunca su valor:
+
+```
+Configuración inválida. Revisa las variables de entorno:
+  · DATABASE_URL: Field required
+  · JWT_SECRET: Value error, debe tener al menos 32 caracteres
+Referencia de variables: .env.example
+```
+
+Es deliberado que caiga en el arranque en vez de servir peticiones hasta que alguien toque la
+ruta que usaba esa variable.
+
+El esquema está en `apps/api/src/core/config.py` y un test comprueba que `.env.example` no
+diverge de él. Requeridas: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`. El resto tiene valor por
+defecto documentado en `.env.example`.
+
+En el frontend, **solo las variables `NEXT_PUBLIC_*` llegan al navegador**. La configuración de
+servidor vive en `apps/web/src/lib/env.server.ts`, marcada con `import "server-only"` para que
+el build falle si un componente cliente la importa; un test recorre `src/` y bloquea cualquier
+lectura de una variable privada fuera de esos módulos.
+
+Los secretos se redactan en los logs (`apps/api/src/core/logging.py`): credenciales en URLs,
+cabeceras `Authorization`, cookies y asignaciones tipo `token=…`. Es una red de seguridad, no
+un permiso para loguearlos.
+
 ## Datos
 
 Postgres y Redis persisten en volúmenes nombrados (`db_data`, `redis_data`).
