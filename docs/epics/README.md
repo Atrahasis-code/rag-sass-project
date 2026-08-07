@@ -24,7 +24,7 @@ Plantillas para añadir epics o historias nuevas: [`_plantillas/`](_plantillas/)
 
 | # | Epic | Historias | Depende de | Estado |
 |---|---|---|---|---|
-| E00 | [Fundaciones](E00-fundaciones/EPIC.md) | 5 | — | En curso · US-00-01 a US-00-04 hechas |
+| E00 | [Fundaciones](E00-fundaciones/EPIC.md) | 5 | — | **Hecho** · las 5 historias |
 | E01 | [Autenticación y plan](E01-autenticacion-y-plan/EPIC.md) | 7 | E00 | Pendiente |
 | E02 | [Sistema de diseño y shell](E02-sistema-de-diseno/EPIC.md) | 5 | E00 | Pendiente |
 | E03 | [Gestión de documentos](E03-gestion-de-documentos/EPIC.md) | 5 | E01, E02 | Pendiente |

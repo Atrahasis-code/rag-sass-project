@@ -35,6 +35,8 @@ test-results/
 playwright-report/
 blob-report/
 .playwright/
+# Trazas, capturas e informe HTML de Playwright: se generan en cada ejecución.
+e2e/artefactos/
 
 # Volúmenes y datos locales de contenedores
 .docker-data/

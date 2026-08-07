@@ -87,10 +87,10 @@ el entorno de dev ha divergido (`.claude/docs/containers.md`).
 
 ## Definición de hecho
 
-- [ ] Tests escritos primero (RED) y ahora en verde
-- [ ] Los cuatro comandos de `CLAUDE.md` funcionan: `pytest`, `bun test`,
+- [x] Tests escritos primero (RED) y ahora en verde
+- [x] Los cuatro comandos de `CLAUDE.md` funcionan: `pytest`, `bun test`,
       `bun test tests/integration`, perfil `e2e`
-- [ ] El umbral de cobertura del 80% falla el comando cuando no se alcanza, en ambos runners
-- [ ] Ningún test corre contra SQLite ni contra una base local
-- [ ] `app.dependency_overrides` se limpia al terminar cada test
+- [x] El umbral de cobertura del 80% falla el comando cuando no se alcanza, en ambos runners
+- [x] Ningún test corre contra SQLite ni contra una base local
+- [x] `app.dependency_overrides` se limpia al terminar cada test
 - [ ] `code-reviewer` ejecutado

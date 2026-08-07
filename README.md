@@ -49,10 +49,10 @@ Un `/health` que se cae junto a su dependencia no sirve para diagnosticar nada.
 | Levantar el entorno | `docker compose up` |
 | Pararlo conservando los datos | `docker compose down` |
 | Reconstruir tras cambiar dependencias | `docker compose up --build` |
-| Tests backend | `docker compose exec api pytest` |
-| Tests frontend | `docker compose exec web bun test` |
+| Tests backend | `docker compose exec api pytest` · en paralelo: `pytest -n auto` |
+| Tests frontend | `docker compose exec web bun test` · solo integración: `bun test tests/integration` |
 | E2E | `docker compose --profile e2e run --rm e2e` |
-| Cobertura | `docker compose exec api pytest --cov` |
+| Cobertura | `docker compose exec api pytest --cov` · `docker compose exec web bun test --coverage` |
 | Migraciones | `docker compose exec api alembic upgrade head` |
 | Deshacer la última migración | `docker compose exec api alembic downgrade -1` |
 | Semillas de desarrollo | `docker compose exec api python -m src.seeds` |
@@ -60,6 +60,36 @@ Un `/health` que se cae junto a su dependencia no sirve para diagnosticar nada.
 
 Los comandos van todos con `docker compose exec` a propósito: un comando que solo funciona
 fuera del contenedor no existe.
+
+## Tests
+
+Dos runners, uno por lenguaje —**pytest** para Python, **`bun test`** para todo TypeScript— y
+Playwright para E2E, porque Bun no controla un navegador. Todo corre dentro de los
+contenedores, contra el Postgres real del compose: nunca contra SQLite.
+
+| Qué | Dónde |
+|---|---|
+| Backend, unitario e integración | `apps/api/tests/`, espejando `src/` |
+| Fuga entre tenants | `apps/api/tests/integration/`, con la fixture `dos_tenants` |
+| Componentes React | junto al componente, `*.test.tsx` |
+| Frontend ↔ API | `apps/web/tests/integration/`, contra `http://api:8000` real |
+| Flujos de usuario | `e2e/` |
+
+**El umbral de cobertura del 80% es una puerta, no un informe:** por debajo, el comando falla.
+En backend lo fija `[tool.coverage.report] fail_under` de `apps/api/pyproject.toml`; en
+frontend, `coverageThreshold` de `apps/web/bunfig.toml`.
+
+Los tests de base de datos trabajan sobre una base aparte (`analytics_test`), nunca sobre la de
+desarrollo, y cada test se aísla en una transacción que se deshace al terminar. Al paralelizar
+con `pytest -n auto`, cada worker usa la suya (`analytics_test_gw0`, `gw1`…): compartirla no
+sería lento, sería incorrecto — el rollback de un worker cierra la transacción bajo los pies de
+otro.
+
+El preload de `bun test` (`apps/web/tests/setup.ts`) registra el DOM y neutraliza lo que
+Next.js da por hecho fuera del navegador: `useRouter`, `useSearchParams`, `next/font`,
+`next/image` y las importaciones de CSS y SVG. Es fricción de Next.js, no de Bun.
+
+Los Server Components asíncronos no se testean bien en ningún runner: van por E2E.
 
 ## Configuración
 

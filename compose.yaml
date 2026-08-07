@@ -127,7 +127,11 @@ services:
     depends_on:
       web:
         condition: service_healthy
-    command: ["npx", "playwright", "test"]
+    # `npm ci` antes de correr: las dependencias viven en un volumen nombrado, y
+    # el contenedor es efímero (`run --rm`). Con lockfile, para que la versión
+    # instalada no se separe de la de la imagen, que es la que trae los
+    # navegadores.
+    command: ["sh", "-lc", "npm ci --no-audit --no-fund && npx playwright test"]
 
 volumes:
   db_data:
