@@ -20,7 +20,7 @@ from src.core.config import ConfiguracionInvalida, Settings, cargar_settings
 from src.core.correlacion import CABECERA_CORRELACION, MiddlewareDeCorrelacion
 from src.core.db import crear_engine, crear_session_factory
 from src.core.logging import configurar_logging
-from src.core.manejadores import registrar_manejadores
+from src.core.manejadores import MiddlewareDeErrores, registrar_manejadores
 from src.core.redis import crear_redis
 from src.routers import health
 
@@ -79,8 +79,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
 
-    # El orden importa: lo último que se añade queda por fuera. CORS va fuera de
-    # todo para que también las respuestas de error lleven sus cabeceras.
+    # El orden importa: lo último que se añade queda por fuera. De fuera adentro,
+    # CORS → correlación → errores, para que un 500 salga por las mismas capas
+    # que cualquier otra respuesta: con sus cabeceras CORS y su `X-Request-ID`.
+    app.add_middleware(MiddlewareDeErrores)
     app.add_middleware(MiddlewareDeCorrelacion)
     app.add_middleware(
         CORSMiddleware,
