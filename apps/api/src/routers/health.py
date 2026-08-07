@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.db import get_db
 from src.core.redis import get_redis
-from src.schemas.common import ApiResponse, respuesta
+from src.schemas.common import ApiResponse, documentar_errores, respuesta
 from src.schemas.salud import Chequeos, EstadoDeChequeo, EstadoDeSalud
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,8 @@ async def _comprobar_redis(redis: Redis) -> EstadoDeChequeo:
     "/health",
     summary="Estado de la API y sus dependencias",
     response_model=ApiResponse[EstadoDeSalud],
+    # No lleva 422: no recibe entrada que validar.
+    responses=documentar_errores(500),
 )
 async def health(
     db: AsyncSession = Depends(get_db),

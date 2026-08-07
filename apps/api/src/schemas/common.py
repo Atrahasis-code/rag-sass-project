@@ -15,10 +15,25 @@ consume el frontend; el código que los rodea sigue en castellano.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 LIMITE_POR_DEFECTO = 50
+
+DESCRIPCIONES_DE_ERROR = {
+    400: "La petición no se pudo interpretar",
+    401: "Falta la autenticación o no es válida",
+    403: "Autenticado, pero sin permiso para esta acción",
+    404: "No existe, o no es visible para este tenant",
+    409: "Conflicto con el estado actual del recurso",
+    422: "Entrada inválida; `error.fields` señala qué campo falló",
+    429: "Cuota del plan agotada",
+    500: "Fallo interno; `error.correlation_id` lo localiza en el log",
+    502: "Un servicio del que dependemos falló o no respondió",
+    503: "Servicio no disponible",
+}
+DESCRIPCION_GENERICA = "Respuesta de error"
 
 
 class Meta(BaseModel):
@@ -54,6 +69,25 @@ class ApiResponse[T](BaseModel):
     data: T | None = None
     error: ErrorDeApi | None = None
     meta: Meta | None = None
+
+
+SobreDeError = ApiResponse[None]
+
+
+def documentar_errores(*estados: int) -> dict[int | str, dict[str, Any]]:
+    """`responses=` para el decorador de un endpoint.
+
+    Sin esto, `/docs` solo enseña el 200 y quien integra tiene que adivinar la
+    forma de un error. Se declara con los códigos que ese endpoint puede emitir
+    de verdad; el 500 lo puede emitir cualquiera.
+    """
+    return {
+        estado: {
+            "model": SobreDeError,
+            "description": DESCRIPCIONES_DE_ERROR.get(estado, DESCRIPCION_GENERICA),
+        }
+        for estado in estados
+    }
 
 
 def respuesta[T](data: T, *, meta: Meta | None = None) -> ApiResponse[T]:

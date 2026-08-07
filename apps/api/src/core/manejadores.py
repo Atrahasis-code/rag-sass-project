@@ -12,6 +12,9 @@ Cuatro manejadores cubren todo lo que puede salir de un endpoint:
 La regla que las une: **lo accionable va al cliente, lo técnico al log**. Un
 error de asyncpg o del proveedor de LLM lleva la consulta entera, nombres de
 columna y a veces la cadena de conexión; nada de eso cruza el borde HTTP.
+
+Lo imprevisto lo atrapa `MiddlewareDeErrores` y no el manejador que registra
+Starlette: ver su docstring, porque la diferencia se nota en el navegador.
 """
 
 from __future__ import annotations
@@ -24,9 +27,11 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as ExcepcionHTTP
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.core.correlacion import CABECERA_CORRELACION, correlacion_actual
 from src.core.errors import DomainError
+from src.core.logging import redactar
 from src.schemas.common import ApiResponse, CampoInvalido, respuesta_de_error
 
 logger = logging.getLogger(__name__)
@@ -71,9 +76,51 @@ def registrar_manejadores(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _manejar_dominio)
     app.add_exception_handler(RequestValidationError, _manejar_validacion)
     app.add_exception_handler(ExcepcionHTTP, _manejar_http)
-    # Starlette lo instala en el borde exterior: responde esto y vuelve a lanzar
-    # la excepción para que el servidor la registre por su cuenta.
+    # Última red: cubre lo que reviente en un middleware por fuera del nuestro.
+    # Lo normal lo atrapa antes `MiddlewareDeErrores`.
     app.add_exception_handler(Exception, _manejar_inesperado)
+
+
+class MiddlewareDeErrores:
+    """Convierte en respuesta lo que reviente por debajo, sin salir de la pila.
+
+    Starlette saca el manejador de `Exception` de la pila de middlewares y lo
+    instala en `ServerErrorMiddleware`, que envuelve **todo** —también a CORS—.
+    Su respuesta, por tanto, se emite por fuera de `CORSMiddleware` y sale sin
+    `Access-Control-Allow-Origin`: el navegador la bloquea y el frontend recibe
+    un `TypeError: Failed to fetch` en vez del sobre, justo cuando el sobre
+    llevaba el identificador con el que buscar la traza.
+
+    Atrapando aquí, dentro de CORS, la respuesta sale por las mismas capas que
+    cualquier otra.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        empezada = False
+
+        async def enviar(mensaje: Message) -> None:
+            nonlocal empezada
+            if mensaje["type"] == "http.response.start":
+                empezada = True
+            await send(mensaje)
+
+        try:
+            await self.app(scope, receive, enviar)
+        except Exception as fallo:
+            if empezada:
+                # La respuesta ya va por el cable —un stream a medias— y su
+                # estado ya se envió: no hay forma de convertirla en un 500.
+                # Que suba y la registre el servidor.
+                raise
+            respuesta = await _manejar_inesperado(Request(scope, receive), fallo)
+            await respuesta(scope, receive, send)
 
 
 async def _manejar_dominio(peticion: Request, excepcion: DomainError) -> Response:
@@ -115,13 +162,21 @@ async def _manejar_validacion(peticion: Request, excepcion: RequestValidationErr
 
 
 async def _manejar_http(peticion: Request, excepcion: ExcepcionHTTP) -> Response:
+    mensaje = _mensaje_http(excepcion)
     if excepcion.status_code >= PRIMER_ESTADO_DE_SERVIDOR:
-        logger.error("error HTTP %s en %s", excepcion.status_code, peticion.url.path)
+        # Un `detail` de 5xx suele arrastrar el error de origen entero
+        # —«upstream failed: postgresql://usuario:clave@db…»—, así que se queda
+        # en el log y al cliente le va el mensaje genérico. Para un 5xx con
+        # texto propio está `UpstreamError`, que lo escribe quien lo lanza.
+        logger.error(
+            "error HTTP %s en %s: %s", excepcion.status_code, peticion.url.path, excepcion.detail
+        )
+        mensaje = MENSAJE_INTERNO
 
     return _responder(
         respuesta_de_error(
             codigo=CODIGOS_POR_ESTADO.get(excepcion.status_code, CODIGO_HTTP_GENERICO),
-            mensaje=_mensaje_http(excepcion),
+            mensaje=mensaje,
             correlacion=correlacion_actual(),
         ),
         excepcion.status_code,
@@ -178,11 +233,16 @@ def _campos_invalidos(errores: Sequence[Mapping[str, Any]]) -> list[CampoInvalid
     El error de Pydantic también trae `input` —el valor recibido— y `ctx`.
     Devolverlos rebotaría al cliente lo que envió, que puede ser una contraseña
     escrita en el campo equivocado, y de ahí pasaría a cualquier log intermedio.
+
+    `msg` se redacta porque no siempre lo escribe Pydantic: un `field_validator`
+    propio que haga `raise ValueError(f"... {valor!r}")` mete ahí el valor
+    recibido. La regla sigue siendo **no interpolar el valor en el mensaje**;
+    esto es la red por debajo.
     """
     return [
         CampoInvalido(
             field=_nombre_del_campo(error.get("loc") or ()),
-            message=str(error.get("msg", MENSAJE_DE_VALIDACION)),
+            message=redactar(str(error.get("msg", MENSAJE_DE_VALIDACION))),
         )
         for error in errores
     ]

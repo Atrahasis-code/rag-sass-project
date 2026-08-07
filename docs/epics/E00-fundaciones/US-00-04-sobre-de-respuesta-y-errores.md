@@ -72,4 +72,4 @@ el suyo). Internacionalización de mensajes de error. Reintentos de cliente.
 - [x] Ningún router captura excepciones de dominio por su cuenta
 - [x] Mensajes de error sin esquema interno ni credenciales
 - [x] Errores manejados explícitamente, sin `except: pass`
-- [ ] `code-reviewer` y `fastapi-reviewer` ejecutados
+- [x] `code-reviewer` y `fastapi-reviewer` ejecutados
