@@ -1,0 +1,14 @@
+# Configuración de `bun test`.
+#
+# El preload monta el DOM y los stubs de Next.js antes de cargar ningún test:
+# puestos dentro de un test llegarían tarde, con el módulo real ya importado.
+[test]
+preload = ["./tests/setup.ts"]
+
+# El umbral es una puerta, no un informe: `bun test --coverage` falla por debajo.
+coverageThreshold = 0.8
+coverageSkipTestFiles = true
+# El propio preload no es código de la aplicación: son stubs que solo existen
+# durante la suite, y contarlos mueve el umbral sin decir nada de la cobertura
+# real. `coverageSkipTestFiles` no lo cubre porque no se llama `*.test.ts`.
+coveragePathIgnorePatterns = ["tests/setup.ts"]

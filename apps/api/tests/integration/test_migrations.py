@@ -59,7 +59,15 @@ def test_sembrar_dos_veces_no_duplica(base_migrada: str, url_administradora: str
     assert asyncio.run(_contar(url_administradora, "tenants")) == antes
 
 
-def test_upgrade_deja_la_extension_vector_lista(url_administradora: str) -> None:
+def test_upgrade_deja_la_extension_vector_lista(
+    base_migrada: str, url_administradora: str
+) -> None:
+    """`base_migrada` no se usa en el cuerpo, pero es lo que se está probando.
+
+    Sin pedirla, este test da por hecho que otro la creó antes. En secuencial
+    siempre había alguno; al repartir con `pytest-xdist` puede tocarle a un
+    worker que no ha migrado nada todavía, y falla por una base que no existe.
+    """
     instalada = asyncio.run(
         _escalar(url_administradora, "SELECT 1 FROM pg_extension WHERE extname = 'vector'")
     )

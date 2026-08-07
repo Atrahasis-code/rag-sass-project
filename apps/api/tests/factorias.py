@@ -33,6 +33,18 @@ class TenantSembrado:
     email: str
 
 
+@dataclass(frozen=True, slots=True)
+class DosTenants:
+    """Lo que necesita un test de fuga: dos tenants con datos propios.
+
+    Se llaman `a` y `b` y no `propio`/`ajeno` porque cuál es cuál depende de lo
+    que pruebe cada test.
+    """
+
+    a: TenantSembrado
+    b: TenantSembrado
+
+
 async def fijar_tenant(sesion: AsyncSession, tenant_id: UUID) -> None:
     """`set_config(..., true)` es `SET LOCAL`: vive lo que dure la transacción."""
     await sesion.execute(_FIJAR_TENANT, {"tenant": str(tenant_id)})

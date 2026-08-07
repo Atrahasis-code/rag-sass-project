@@ -21,7 +21,11 @@ from src.models import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # `disable_existing_loggers=False` a propósito: por defecto `fileConfig`
+    # apaga todo logger que no aparezca en el .ini. Cuando Alembic se invoca
+    # desde dentro del proceso —el arnés de tests lo hace— eso deja mudos a los
+    # loggers de la aplicación durante el resto de la ejecución.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
