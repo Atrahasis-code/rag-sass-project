@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
 
 from fastapi import APIRouter, Depends
 from redis.asyncio import Redis
@@ -20,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.db import get_db
 from src.core.redis import get_redis
+from src.schemas.common import ApiResponse, respuesta
+from src.schemas.salud import Chequeos, EstadoDeChequeo, EstadoDeSalud
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,7 @@ ESTADO_OK = "ok"
 ESTADO_DEGRADADO = "degraded"
 
 
-async def _comprobar_postgres(sesion: AsyncSession) -> str:
+async def _comprobar_postgres(sesion: AsyncSession) -> EstadoDeChequeo:
     try:
         async with asyncio.timeout(TIEMPO_LIMITE_S):
             await sesion.execute(text("SELECT 1"))
@@ -45,7 +46,7 @@ async def _comprobar_postgres(sesion: AsyncSession) -> str:
     return CHEQUEO_OK
 
 
-async def _comprobar_redis(redis: Redis) -> str:
+async def _comprobar_redis(redis: Redis) -> EstadoDeChequeo:
     try:
         async with asyncio.timeout(TIEMPO_LIMITE_S):
             await redis.ping()
@@ -55,26 +56,23 @@ async def _comprobar_redis(redis: Redis) -> str:
     return CHEQUEO_OK
 
 
-@router.get("/health", summary="Estado de la API y sus dependencias")
+@router.get(
+    "/health",
+    summary="Estado de la API y sus dependencias",
+    response_model=ApiResponse[EstadoDeSalud],
+)
 async def health(
     db: AsyncSession = Depends(get_db),
     redis: Redis = Depends(get_redis),
-) -> dict[str, Any]:
-    chequeos = {
-        "database": await _comprobar_postgres(db),
-        "redis": await _comprobar_redis(redis),
-    }
-    todo_sano = all(estado == CHEQUEO_OK for estado in chequeos.values())
+) -> ApiResponse[EstadoDeSalud]:
+    chequeos = Chequeos(
+        database=await _comprobar_postgres(db),
+        redis=await _comprobar_redis(redis),
+    )
+    todo_sano = all(
+        estado == CHEQUEO_OK for estado in chequeos.model_dump().values()
+    )
 
-    # Sobre uniforme (invariante 4). US-00-04 lo centraliza en un modelo genérico
-    # y en los manejadores de excepción; aquí se escribe a mano por no adelantar
-    # esa historia.
-    return {
-        "success": True,
-        "data": {
-            "status": ESTADO_OK if todo_sano else ESTADO_DEGRADADO,
-            "checks": chequeos,
-        },
-        "error": None,
-        "meta": None,
-    }
+    return respuesta(
+        EstadoDeSalud(status=ESTADO_OK if todo_sano else ESTADO_DEGRADADO, checks=chequeos)
+    )

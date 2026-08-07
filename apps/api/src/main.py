@@ -17,8 +17,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.core.config import ConfiguracionInvalida, Settings, cargar_settings
+from src.core.correlacion import CABECERA_CORRELACION, MiddlewareDeCorrelacion
 from src.core.db import crear_engine, crear_session_factory
 from src.core.logging import configurar_logging
+from src.core.manejadores import registrar_manejadores
 from src.core.redis import crear_redis
 from src.routers import health
 
@@ -77,13 +79,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
 
+    # El orden importa: lo último que se añade queda por fuera. CORS va fuera de
+    # todo para que también las respuestas de error lleven sus cabeceras.
+    app.add_middleware(MiddlewareDeCorrelacion)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origenes_cors,
         allow_credentials=True,
         allow_methods=METODOS_PERMITIDOS,
         allow_headers=CABECERAS_PERMITIDAS,
+        expose_headers=[CABECERA_CORRELACION],
     )
 
+    registrar_manejadores(app)
     app.include_router(health.router)
     return app
