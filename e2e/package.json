@@ -1,0 +1,12 @@
+{
+  "name": "@analytics/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flujos críticos de usuario con Playwright, contra los servicios del compose",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1"
+  }
+}

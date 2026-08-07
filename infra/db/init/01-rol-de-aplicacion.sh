@@ -35,7 +35,7 @@ BEGIN
         'NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
         current_setting('app.rol_nuevo'), current_setting('app.clave_nueva')
     );
-EXCEPTION WHEN duplicate_object THEN
+EXCEPTION WHEN duplicate_object OR unique_violation THEN
     NULL;
 END
 $$;

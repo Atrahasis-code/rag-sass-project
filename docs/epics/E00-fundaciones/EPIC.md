@@ -1,6 +1,6 @@
 # E00 · Fundaciones
 
-**Estado** Pendiente · **Historias** 5 · **Depende de** —
+**Estado** Hecho · **Historias** 5 · **Depende de** —
 
 ## Objetivo
 
@@ -74,10 +74,10 @@ Los invariantes 2 y 3 (citas y "sin resultados no se inventa") pertenecen a E04 
 
 ## Definición de terminado del epic
 
-- [ ] `docker compose up` desde un clon limpio deja los cuatro servicios de dev sanos
-- [ ] `docker compose exec api pytest` y `docker compose exec web bun test` en verde
-- [ ] `docker compose exec api alembic upgrade head` y `downgrade base` funcionan sobre la
+- [x] `docker compose up` desde un clon limpio deja los cuatro servicios de dev sanos
+- [x] `docker compose exec api pytest` y `docker compose exec web bun test` en verde
+- [x] `docker compose exec api alembic upgrade head` y `downgrade base` funcionan sobre la
       base con semillas
-- [ ] Cobertura ≥80% en lo tocado
-- [ ] `code-reviewer` ejecutado sobre el conjunto
-- [ ] `security-reviewer` sobre la gestión de configuración y secretos
+- [x] Cobertura ≥80% en lo tocado
+- [x] `code-reviewer` ejecutado sobre el conjunto
+- [x] `security-reviewer` sobre la gestión de configuración y secretos

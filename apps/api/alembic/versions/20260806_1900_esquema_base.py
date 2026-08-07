@@ -218,8 +218,11 @@ def _sentencia_de_rol(rol: str, clave: str) -> str:
     contraseña del rol acabaría en texto plano en el log del servidor, que
     normalmente se recolecta hacia un agregador central.
 
-    Capturando `duplicate_object` dentro del bloque, el error nunca sale de
-    PL/pgSQL y no hay statement que registrar.
+    Capturando el error dentro del bloque, nunca sale de PL/pgSQL y no hay
+    statement que registrar. Se capturan dos códigos porque Postgres no siempre
+    da el mismo: dos `CREATE ROLE` verdaderamente simultáneos chocan en el índice
+    único de `pg_authid` y eso llega como `unique_violation`, no como
+    `duplicate_object`. Con `pytest-xdist` esa carrera deja de ser teórica.
 
     `format` con `%I` y `%L` deja el entrecomillado en manos de Postgres; los
     literales que llegan hasta ahí se escapan doblando la comilla simple.
@@ -232,7 +235,7 @@ def _sentencia_de_rol(rol: str, clave: str) -> str:
                 'NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
                 '{_literal(rol)}', '{_literal(clave)}'
             );
-        EXCEPTION WHEN duplicate_object THEN
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN
             NULL;  -- otra migración concurrente se adelantó
         END
         $$
