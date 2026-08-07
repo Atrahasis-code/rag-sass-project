@@ -67,9 +67,9 @@ el suyo). Internacionalización de mensajes de error. Reintentos de cliente.
 
 ## Definición de hecho
 
-- [ ] Tests escritos primero (RED) y ahora en verde
-- [ ] Cobertura ≥80% en lo tocado
-- [ ] Ningún router captura excepciones de dominio por su cuenta
-- [ ] Mensajes de error sin esquema interno ni credenciales
-- [ ] Errores manejados explícitamente, sin `except: pass`
+- [x] Tests escritos primero (RED) y ahora en verde
+- [x] Cobertura ≥80% en lo tocado
+- [x] Ningún router captura excepciones de dominio por su cuenta
+- [x] Mensajes de error sin esquema interno ni credenciales
+- [x] Errores manejados explícitamente, sin `except: pass`
 - [ ] `code-reviewer` y `fastapi-reviewer` ejecutados

@@ -14,7 +14,13 @@ import logging
 import re
 from typing import Any
 
+from src.core.correlacion import FiltroDeCorrelacion
+
 REDACTADO = "***"
+
+# La correlación entre corchetes: es lo que permite reunir todas las líneas de
+# una misma petición, y la que devuelve el cuerpo de un error.
+FORMATO = "%(asctime)s %(levelname)s %(name)s [%(correlacion)s] %(message)s"
 
 # Credenciales embebidas en una URL: postgresql://usuario:clave@host/base.
 # El usuario puede faltar —`redis://:clave@host` es el formato normal de Redis
@@ -99,16 +105,17 @@ def _redactar_argumentos(args: Any) -> Any:
 
 
 def configurar_logging(nivel: str) -> None:
-    """Deja un único manejador en la raíz, con el filtro puesto.
+    """Deja un único manejador en la raíz, con los filtros puestos.
 
-    También lo añade a los manejadores de Uvicorn: los instala él por su cuenta y
-    no heredan el de la raíz.
+    También los añade a los manejadores de Uvicorn: los instala él por su cuenta
+    y no heredan los de la raíz.
     """
-    filtro = FiltroDeSecretos()
+    filtros = (FiltroDeSecretos(), FiltroDeCorrelacion())
 
     manejador = logging.StreamHandler()
-    manejador.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    manejador.addFilter(filtro)
+    manejador.setFormatter(logging.Formatter(FORMATO))
+    for filtro in filtros:
+        manejador.addFilter(filtro)
 
     raiz = logging.getLogger()
     raiz.handlers = [manejador]
@@ -116,7 +123,11 @@ def configurar_logging(nivel: str) -> None:
 
     for nombre in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         for existente in logging.getLogger(nombre).handlers:
-            # `create_app()` se llama muchas veces en la suite de tests: sin esta
-            # comprobación cada llamada apila otro filtro sobre el mismo manejador.
-            if not any(isinstance(f, FiltroDeSecretos) for f in existente.filters):
-                existente.addFilter(filtro)
+            _añadir_una_vez(existente, filtros)
+
+
+def _añadir_una_vez(manejador: logging.Handler, filtros: tuple[logging.Filter, ...]) -> None:
+    """`create_app()` corre muchas veces por suite; sin esto se apilan filtros."""
+    for filtro in filtros:
+        if not any(isinstance(puesto, type(filtro)) for puesto in manejador.filters):
+            manejador.addFilter(filtro)

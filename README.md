@@ -102,6 +102,52 @@ Los secretos se redactan en los logs (`apps/api/src/core/logging.py`): credencia
 cabeceras `Authorization`, cookies y asignaciones tipo `token=…`. Es una red de seguridad, no
 un permiso para loguearlos.
 
+## Contrato de la API
+
+Toda respuesta tiene la misma forma, con éxito o con error — es el invariante 4:
+
+```jsonc
+// 200
+{ "success": true, "data": { … }, "error": null, "meta": null }
+
+// 200 de una colección: `meta` siempre con los tres campos
+{ "success": true, "data": [ … ], "error": null,
+  "meta": { "total": 128, "page": 2, "limit": 50 } }
+
+// cualquier error
+{ "success": false, "data": null, "meta": null,
+  "error": { "code": "no_encontrado", "message": "…",
+             "correlation_id": "9f0c…", "fields": null } }
+```
+
+Se define una vez en `apps/api/src/schemas/common.py` (`ApiResponse[T]`, `respuesta()`,
+`respuesta_paginada()`) y ningún endpoint lo compone a mano. Los errores los traduce
+`apps/api/src/core/manejadores.py`; **ningún router captura excepciones de dominio**: las lanza
+(`apps/api/src/core/errors.py`) y el manejador central les pone el código HTTP.
+
+| Excepción | Código | `error.code` |
+|---|---|---|
+| `NotFoundError` | 404 | `no_encontrado` |
+| `PermissionDeniedError` | 403 | `acceso_denegado` |
+| `ValidationError` | 422 | `entrada_invalida` |
+| `QuotaExceededError` | 429 | `cuota_superada` |
+| `UpstreamError` | 502 | `servicio_externo` |
+
+Un recurso de otro tenant devuelve **404**, no 403: un 403 confirmaría que ese identificador
+existe, y eso ya es información ajena.
+
+Lo que falla sin estar previsto sale como `500` genérico. El detalle técnico —consulta, tabla,
+cadena de conexión— se queda en el log del servidor. Para cruzar una cosa con la otra, cada
+petición lleva un identificador de correlación en la cabecera `X-Request-ID`, en el cuerpo del
+error y en cada línea de log de esa petición:
+
+```bash
+docker compose logs api | grep 9f0c8a1e   # todo lo que ocurrió en esa petición
+```
+
+Lo genera el servidor y se ignora el que mande el cliente: un salto de línea en esa cabecera
+sería una entrada de log falsificada.
+
 ## Base de datos
 
 **Dos roles, y no por ceremonia.** Row Level Security **no se aplica a un superusuario**, así
