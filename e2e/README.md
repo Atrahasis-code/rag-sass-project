@@ -20,6 +20,9 @@ en cada arranque de desarrollo.
   del compose; no resuelven desde el host.
 - Las dependencias viven en un volumen nombrado y se instalan con `npm ci` al arrancar, porque
   el contenedor es efímero (`run --rm`).
+- `CI=true` va fijado en el servicio: aquí no hay bucle de iteración local, toda corrida es la
+  real. Es lo que enciende `forbidOnly`, así que un `.only` olvidado hace fallar la suite en
+  vez de dejarla en verde habiendo corrido un solo test.
 - **La versión de `@playwright/test` tiene que coincidir con el tag de la imagen** en
   `compose.yaml` (`v1.49.1-noble`). Los navegadores vienen horneados en la imagen; una versión
   distinta los busca donde no están. Al subir una, se suben las dos.
