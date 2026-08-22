@@ -93,4 +93,4 @@ el entorno de dev ha divergido (`.claude/docs/containers.md`).
 - [x] El umbral de cobertura del 80% falla el comando cuando no se alcanza, en ambos runners
 - [x] Ningún test corre contra SQLite ni contra una base local
 - [x] `app.dependency_overrides` se limpia al terminar cada test
-- [ ] `code-reviewer` ejecutado
+- [x] `code-reviewer` ejecutado

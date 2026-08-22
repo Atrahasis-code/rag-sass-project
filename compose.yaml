@@ -121,6 +121,11 @@ services:
     environment:
       BASE_URL: http://web:3000
       API_URL: http://api:8000
+      # Este servicio siempre es la corrida real, no un bucle de iteración: no
+      # hay modo local distinto. `CI` es lo que enciende `forbidOnly` en
+      # `playwright.config.ts`; sin fijarlo, un `.only` olvidado dejaría la
+      # suite en verde habiendo corrido un solo test.
+      CI: "true"
     volumes:
       - ./e2e:/e2e
       - e2e_node_modules:/e2e/node_modules
